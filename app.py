@@ -1,0 +1,101 @@
+import streamlit as st
+
+from auth import login, signup
+from todos import add_todo, delete_todo, list_todos, set_done
+
+st.set_page_config(page_title="Todo App", page_icon="check", layout="centered")
+
+
+def _init_state():
+    st.session_state.setdefault("user_id", None)
+    st.session_state.setdefault("user_email", None)
+
+
+def _logout():
+    st.session_state.user_id = None
+    st.session_state.user_email = None
+
+
+def render_auth():
+    st.title("Todo App")
+    tab_login, tab_signup = st.tabs(["Log in", "Sign up"])
+
+    with tab_login:
+        with st.form("login_form"):
+            email = st.text_input("Email", key="login_email")
+            password = st.text_input("Password", type="password", key="login_pw")
+            submitted = st.form_submit_button("Log in")
+        if submitted:
+            ok, msg, user_id = login(email, password)
+            if ok:
+                st.session_state.user_id = user_id
+                st.session_state.user_email = email.strip().lower()
+                st.rerun()
+            else:
+                st.error(msg)
+
+    with tab_signup:
+        with st.form("signup_form"):
+            email = st.text_input("Email", key="signup_email")
+            password = st.text_input(
+                "Password (min 8 chars)", type="password", key="signup_pw"
+            )
+            submitted = st.form_submit_button("Create account")
+        if submitted:
+            ok, msg = signup(email, password)
+            (st.success if ok else st.error)(msg)
+
+
+def render_todos():
+    user_id = st.session_state.user_id
+
+    with st.sidebar:
+        st.write(f"Signed in as **{st.session_state.user_email}**")
+        if st.button("Log out"):
+            _logout()
+            st.rerun()
+
+    st.title("Your todos")
+
+    with st.form("add_todo_form", clear_on_submit=True):
+        title = st.text_input("New todo", placeholder="What needs to be done?")
+        if st.form_submit_button("Add") and title.strip():
+            add_todo(user_id, title)
+            st.rerun()
+
+    todos = list_todos(user_id)
+    if not todos:
+        st.info("No todos yet. Add one above.")
+        return
+
+    for todo in todos:
+        c1, c2, c3 = st.columns([0.1, 0.75, 0.15])
+        with c1:
+            new_done = st.checkbox(
+                "done",
+                value=todo["done"],
+                key=f"done_{todo['id']}",
+                label_visibility="collapsed",
+            )
+            if new_done != todo["done"]:
+                set_done(user_id, todo["id"], new_done)
+                st.rerun()
+        with c2:
+            text = todo["title"]
+            st.markdown(f"~~{text}~~" if todo["done"] else text)
+        with c3:
+            if st.button("Delete", key=f"del_{todo['id']}"):
+                delete_todo(user_id, todo["id"])
+                st.rerun()
+
+
+def main():
+    _init_state()
+    if st.session_state.user_id is None:
+        render_auth()
+    else:
+        render_todos()
+
+
+if __name__ == "__main__":
+    main()
