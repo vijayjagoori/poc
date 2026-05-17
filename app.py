@@ -1,6 +1,6 @@
 import streamlit as st
 
-from auth import login, signup
+from auth import change_password, login, reset_password, signup
 from todos import add_todo, delete_todo, list_todos, set_done
 
 st.set_page_config(page_title="Todo App", page_icon="check", layout="centered")
@@ -18,7 +18,7 @@ def _logout():
 
 def render_auth():
     st.title("Todo App")
-    tab_login, tab_signup = st.tabs(["Log in", "Sign up"])
+    tab_login, tab_signup, tab_reset = st.tabs(["Log in", "Sign up", "Forgot password"])
 
     with tab_login:
         with st.form("login_form"):
@@ -45,6 +45,21 @@ def render_auth():
             ok, msg = signup(email, password)
             (st.success if ok else st.error)(msg)
 
+    with tab_reset:
+        st.caption(
+            "POC reset: no email verification. Anyone who knows your email can "
+            "reset your password."
+        )
+        with st.form("reset_form"):
+            email = st.text_input("Email", key="reset_email")
+            new_password = st.text_input(
+                "New password (min 8 chars)", type="password", key="reset_pw"
+            )
+            submitted = st.form_submit_button("Reset password")
+        if submitted:
+            ok, msg = reset_password(email, new_password)
+            (st.success if ok else st.error)(msg)
+
 
 def render_todos():
     user_id = st.session_state.user_id
@@ -54,6 +69,18 @@ def render_todos():
         if st.button("Log out"):
             _logout()
             st.rerun()
+
+        with st.expander("Change password"):
+            with st.form("change_pw_form", clear_on_submit=True):
+                current_pw = st.text_input(
+                    "Current password", type="password", key="cp_current"
+                )
+                new_pw = st.text_input(
+                    "New password (min 8 chars)", type="password", key="cp_new"
+                )
+                if st.form_submit_button("Update"):
+                    ok, msg = change_password(user_id, current_pw, new_pw)
+                    (st.success if ok else st.error)(msg)
 
     st.title("Your todos")
 
