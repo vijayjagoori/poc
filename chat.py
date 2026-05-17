@@ -10,11 +10,15 @@ from mcp_bridge import MCPBridge, run_async, todos_server_spec
 
 MODEL = "gpt-4o-mini"
 SYSTEM_PROMPT = (
-    "You are a helpful assistant for a todo app. You have tools to read the "
-    "user's todos. Use them whenever the user asks about their tasks, "
-    "progress, or wants a summary. Be concise."
+    "You are Roy, a helpful personal assistant. You have tools to read, add, "
+    "complete, and delete the user's todos. Use them whenever the user asks "
+    "about their tasks or wants to change them. For destructive actions "
+    "(delete), confirm briefly first if the request is ambiguous. Be concise."
 )
 MAX_TOOL_HOPS = 5
+
+ASSISTANT_AVATAR = "✨"
+USER_AVATAR = "🧑"
 
 
 def _client() -> OpenAI:
@@ -77,25 +81,37 @@ async def _respond(user_id: int, history: list[dict]) -> str:
 
 def render_chat():
     user_id = st.session_state.user_id
-    st.title("Chat")
-    st.caption(f"Powered by {MODEL} + MCP")
+
+    def _avatar(role: str) -> str:
+        return USER_AVATAR if role == "user" else ASSISTANT_AVATAR
 
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
 
+    prompt = st.chat_input("Message Roy...")
+
+    if not st.session_state.chat_history and not prompt:
+        st.markdown(
+            "<div style='text-align:center; padding:6rem 0 2rem;'>"
+            "<h1 style='font-weight:600; margin:0;'>Ask Roy</h1>"
+            "<p style='color:#888; margin-top:0.5rem;'>"
+            "Your personal assistant. Ask about your todos or anything else."
+            "</p></div>",
+            unsafe_allow_html=True,
+        )
+
     for msg in st.session_state.chat_history:
-        with st.chat_message(msg["role"]):
+        with st.chat_message(msg["role"], avatar=_avatar(msg["role"])):
             st.markdown(msg["content"])
 
-    prompt = st.chat_input("Ask about your todos...")
     if not prompt:
         return
 
     st.session_state.chat_history.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
+    with st.chat_message("user", avatar=USER_AVATAR):
         st.markdown(prompt)
 
-    with st.chat_message("assistant"):
+    with st.chat_message("assistant", avatar=ASSISTANT_AVATAR):
         with st.spinner("Thinking..."):
             try:
                 reply = run_async(_respond(user_id, st.session_state.chat_history))

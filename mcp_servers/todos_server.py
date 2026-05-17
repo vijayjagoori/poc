@@ -66,5 +66,51 @@ def todo_counts() -> dict:
             return {k: int(v) for k, v in row.items()}
 
 
+@mcp.tool()
+def add_todo(title: str) -> dict:
+    """Create a new todo for the user. Returns the created row."""
+    title = (title or "").strip()
+    if not title:
+        return {"error": "title is required"}
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO todos (user_id, title) VALUES (%s, %s) "
+                "RETURNING id, title, done, created_at",
+                (_user_id(), title),
+            )
+            return _serialize(cur.fetchone())
+
+
+@mcp.tool()
+def set_todo_done(todo_id: int, done: bool = True) -> dict:
+    """Mark a todo done (or undone). Returns {ok, todo_id, done} or an error."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE todos SET done = %s "
+                "WHERE id = %s AND user_id = %s "
+                "RETURNING id",
+                (done, todo_id, _user_id()),
+            )
+            if cur.fetchone() is None:
+                return {"error": f"todo {todo_id} not found"}
+            return {"ok": True, "todo_id": todo_id, "done": done}
+
+
+@mcp.tool()
+def delete_todo(todo_id: int) -> dict:
+    """Delete a todo. Returns {ok, todo_id} or an error."""
+    with get_conn() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM todos WHERE id = %s AND user_id = %s RETURNING id",
+                (todo_id, _user_id()),
+            )
+            if cur.fetchone() is None:
+                return {"error": f"todo {todo_id} not found"}
+            return {"ok": True, "todo_id": todo_id}
+
+
 if __name__ == "__main__":
     mcp.run()

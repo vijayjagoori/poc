@@ -1,6 +1,6 @@
-# Todo App (Streamlit + Render Postgres)
+# Ask Roy (Streamlit + Render Postgres)
 
-A minimal multi-user todo app with email/password login. Built with Streamlit and Postgres, deployed on Render with auto-deploy from GitHub.
+A chat-first personal assistant backed by an MCP server. Roy reads and edits the user's todos via tool calls — there's no separate todos UI, the chat is the interface. Email/password login with token-based reset over email and persistent server-side sessions. Built with Streamlit and Postgres, deployed on Render with auto-deploy from GitHub.
 
 ## Stack
 
@@ -12,15 +12,18 @@ A minimal multi-user todo app with email/password login. Built with Streamlit an
 ## Project layout
 
 ```
-app.py                      # Streamlit UI: auth + Todos/Chat tabs
-auth.py                     # signup / login (bcrypt)
-todos.py                    # todo CRUD
+app.py                      # Streamlit UI: auth + chat (single view)
+auth.py                     # signup / login / change & reset password
+sessions.py                 # server-side session store (cookie <-> DB)
+todos.py                    # todo helpers (used by MCP server)
 db.py                       # Postgres connection helper (reads DATABASE_URL)
 init_db.py                  # creates tables; runs as part of Render's build command
-chat.py                     # Chat tab: OpenAI gpt-4o-mini + tool calls
+mailer.py                   # Resend wrapper for transactional email
+chat.py                     # Chat UI: OpenAI gpt-4o-mini + tool calls
 mcp_bridge.py               # MCP <-> OpenAI tool-call adapter
 mcp_servers/
-  todos_server.py           # FastMCP server exposing todo-read tools
+  todos_server.py           # FastMCP server exposing todo read+write tools
+reset_password.py           # dev-only CLI for setting a password
 requirements.txt
 .python-version             # Render Python pin (3.11.9)
 ```
@@ -114,11 +117,24 @@ Bridge gains an HTTP+OAuth transport. User signs in to Atlassian once; refresh t
 4. **Environment variables** (web service → Environment tab):
    - `DATABASE_URL`: click **Add from Database** to link the Postgres you created (auto-fills the internal URL).
    - `OPENAI_API_KEY`: your OpenAI key.
+   - `RESEND_API_KEY`: your Resend API key (sign up at https://resend.com — free 3000/mo).
+   - `APP_BASE_URL`: the public URL of this Render service (e.g. `https://ask-roy.onrender.com`). Used to build password-reset links.
+   - `RESEND_FROM` *(optional)*: defaults to `onboarding@resend.dev` (Resend's shared sandbox sender). Set to a verified-domain address for production.
 5. Click **Create Web Service**. The first build runs `init_db.py` to create tables.
 
 ### After setup
 
 Every push to `main` triggers a Render build + deploy. Tail logs from the service's **Logs** tab.
+
+## Sessions
+
+Streamlit's in-memory `session_state` is wiped on every page refresh, so a naive setup forces a re-login each time. To avoid that:
+
+- On login, `sessions.py` generates a random opaque token, stores its sha256 hash in a `sessions` Postgres row (TTL 30 days), and sets the raw token as a browser cookie via `extra-streamlit-components`.
+- On every page load, `app.py` reads the cookie, looks up the hash in the `sessions` table, and rehydrates `session_state.user_id` / `user_email` if the row is unrevoked and unexpired.
+- Logout marks the row `revoked_at = NOW()` and deletes the cookie. Logout is per-device — other browsers stay signed in until the cookie expires or the row is revoked.
+
+Caveat: the cookie can't be `httponly` because Streamlit has no native cookie API and `extra-streamlit-components` sets it via JS. The DB stores only the hash and tokens are revocable, but if we ever add user-generated HTML we'll need to revisit this.
 
 ## Notes
 
@@ -126,4 +142,4 @@ Every push to `main` triggers a Render build + deploy. Tail logs from the servic
 - Render ignores `runtime.txt` (a Heroku convention) — Python version is pinned in `.python-version`.
 - Render's free web tier sleeps after 15 min idle; first hit after sleep is a ~30s cold start.
 - Some Postgres providers (e.g. Heroku) use the `postgres://` URL scheme; psycopg2 needs `postgresql://`. `db.py` rewrites this automatically.
-- This is a POC. For production you'd want CSRF protection, rate limiting on login, email verification, and session tokens stored server-side.
+- This is a POC. For production you'd want CSRF protection, rate limiting on login, and email verification.

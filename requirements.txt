@@ -2,5 +2,8 @@ streamlit==1.39.0
 psycopg2-binary==2.9.10
 bcrypt==4.2.0
 python-dotenv==1.0.1
-openai==1.54.4
+openai==1.107.0
 mcp==1.12.4
+resend==2.4.0
+extra-streamlit-components==0.1.71
+pyarrow==18.1.0
