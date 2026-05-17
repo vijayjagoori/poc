@@ -1,9 +1,29 @@
+import extra_streamlit_components as stx
 import streamlit as st
 
-from auth import login, signup
-from todos import add_todo, delete_todo, list_todos, set_done
+from auth import (
+    change_password,
+    complete_password_reset,
+    login,
+    request_password_reset,
+    signup,
+)
+from chat import render_chat
+from sessions import (
+    COOKIE_NAME,
+    create_session,
+    resolve_session,
+    revoke_session,
+)
 
-st.set_page_config(page_title="Todo App", page_icon="check", layout="centered")
+APP_NAME = "Ask Roy"
+st.set_page_config(page_title=APP_NAME, page_icon="💬", layout="centered")
+
+
+def _cookies() -> stx.CookieManager:
+    if "_cookie_manager" not in st.session_state:
+        st.session_state._cookie_manager = stx.CookieManager(key="ask_roy_cookies")
+    return st.session_state._cookie_manager
 
 
 def _init_state():
@@ -11,14 +31,34 @@ def _init_state():
     st.session_state.setdefault("user_email", None)
 
 
+def _restore_session_from_cookie():
+    """If a valid session cookie is present, hydrate session_state from it."""
+    if st.session_state.user_id is not None:
+        return
+    token = _cookies().get(COOKIE_NAME)
+    session = resolve_session(token)
+    if session:
+        st.session_state.user_id = session["user_id"]
+        st.session_state.user_email = session["email"]
+
+
+def _start_session(user_id: int, email: str):
+    token, expires_at = create_session(user_id)
+    _cookies().set(COOKIE_NAME, token, expires_at=expires_at)
+    st.session_state.user_id = user_id
+    st.session_state.user_email = email
+
+
 def _logout():
+    revoke_session(_cookies().get(COOKIE_NAME))
+    _cookies().delete(COOKIE_NAME)
     st.session_state.user_id = None
     st.session_state.user_email = None
 
 
 def render_auth():
-    st.title("Todo App")
-    tab_login, tab_signup = st.tabs(["Log in", "Sign up"])
+    st.title(APP_NAME)
+    tab_login, tab_signup, tab_reset = st.tabs(["Log in", "Sign up", "Forgot password"])
 
     with tab_login:
         with st.form("login_form"):
@@ -28,8 +68,7 @@ def render_auth():
         if submitted:
             ok, msg, user_id = login(email, password)
             if ok:
-                st.session_state.user_id = user_id
-                st.session_state.user_email = email.strip().lower()
+                _start_session(user_id, email.strip().lower())
                 st.rerun()
             else:
                 st.error(msg)
@@ -45,56 +84,84 @@ def render_auth():
             ok, msg = signup(email, password)
             (st.success if ok else st.error)(msg)
 
+    with tab_reset:
+        st.caption("Enter your email and we'll send you a reset link.")
+        with st.form("reset_request_form"):
+            email = st.text_input("Email", key="reset_email")
+            submitted = st.form_submit_button("Send reset link")
+        if submitted:
+            ok, msg = request_password_reset(email)
+            (st.success if ok else st.error)(msg)
 
-def render_todos():
-    user_id = st.session_state.user_id
 
+def render_app():
     with st.sidebar:
-        st.write(f"Signed in as **{st.session_state.user_email}**")
-        if st.button("Log out"):
+        st.markdown(f"### {APP_NAME}")
+        if st.button("New chat", use_container_width=True):
+            st.session_state.chat_history = []
+            st.rerun()
+
+        st.divider()
+
+        st.caption(f"Signed in as **{st.session_state.user_email}**")
+        if st.button("Log out", use_container_width=True):
             _logout()
             st.rerun()
 
-    st.title("Your todos")
+        with st.expander("Change password"):
+            with st.form("change_pw_form", clear_on_submit=True):
+                current_pw = st.text_input(
+                    "Current password", type="password", key="cp_current"
+                )
+                new_pw = st.text_input(
+                    "New password (min 8 chars)", type="password", key="cp_new"
+                )
+                if st.form_submit_button("Update"):
+                    ok, msg = change_password(
+                        st.session_state.user_id, current_pw, new_pw
+                    )
+                    (st.success if ok else st.error)(msg)
 
-    with st.form("add_todo_form", clear_on_submit=True):
-        title = st.text_input("New todo", placeholder="What needs to be done?")
-        if st.form_submit_button("Add") and title.strip():
-            add_todo(user_id, title)
-            st.rerun()
+    render_chat()
 
-    todos = list_todos(user_id)
-    if not todos:
-        st.info("No todos yet. Add one above.")
-        return
 
-    for todo in todos:
-        c1, c2, c3 = st.columns([0.1, 0.75, 0.15])
-        with c1:
-            new_done = st.checkbox(
-                "done",
-                value=todo["done"],
-                key=f"done_{todo['id']}",
-                label_visibility="collapsed",
-            )
-            if new_done != todo["done"]:
-                set_done(user_id, todo["id"], new_done)
-                st.rerun()
-        with c2:
-            text = todo["title"]
-            st.markdown(f"~~{text}~~" if todo["done"] else text)
-        with c3:
-            if st.button("Delete", key=f"del_{todo['id']}"):
-                delete_todo(user_id, todo["id"])
-                st.rerun()
+def render_reset_with_token(token: str):
+    st.title(APP_NAME)
+    st.subheader("Set a new password")
+    with st.form("reset_complete_form"):
+        new_password = st.text_input(
+            "New password (min 8 chars)", type="password", key="rc_new"
+        )
+        confirm = st.text_input(
+            "Confirm new password", type="password", key="rc_confirm"
+        )
+        submitted = st.form_submit_button("Update password")
+    if submitted:
+        if new_password != confirm:
+            st.error("Passwords don't match.")
+            return
+        ok, msg = complete_password_reset(token, new_password)
+        if ok:
+            st.success(msg)
+            st.query_params.clear()
+            st.link_button("Go to log in", "/")
+        else:
+            st.error(msg)
 
 
 def main():
     _init_state()
+    _cookies()  # instantiate so the JS cookie bridge mounts on every run
+    _restore_session_from_cookie()
+
+    token = st.query_params.get("reset_token")
+    if token:
+        render_reset_with_token(token)
+        return
     if st.session_state.user_id is None:
         render_auth()
     else:
-        render_todos()
+        render_app()
 
 
 if __name__ == "__main__":
