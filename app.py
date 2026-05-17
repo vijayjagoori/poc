@@ -1,6 +1,7 @@
 import streamlit as st
 
 from auth import change_password, login, reset_password, signup
+from chat import render_chat
 from todos import add_todo, delete_todo, list_todos, set_done
 
 st.set_page_config(page_title="Todo App", page_icon="check", layout="centered")
@@ -61,26 +62,8 @@ def render_auth():
             (st.success if ok else st.error)(msg)
 
 
-def render_todos():
+def _render_todos_tab():
     user_id = st.session_state.user_id
-
-    with st.sidebar:
-        st.write(f"Signed in as **{st.session_state.user_email}**")
-        if st.button("Log out"):
-            _logout()
-            st.rerun()
-
-        with st.expander("Change password"):
-            with st.form("change_pw_form", clear_on_submit=True):
-                current_pw = st.text_input(
-                    "Current password", type="password", key="cp_current"
-                )
-                new_pw = st.text_input(
-                    "New password (min 8 chars)", type="password", key="cp_new"
-                )
-                if st.form_submit_button("Update"):
-                    ok, msg = change_password(user_id, current_pw, new_pw)
-                    (st.success if ok else st.error)(msg)
 
     st.title("Your todos")
 
@@ -116,12 +99,40 @@ def render_todos():
                 st.rerun()
 
 
+def render_app():
+    with st.sidebar:
+        st.write(f"Signed in as **{st.session_state.user_email}**")
+        if st.button("Log out"):
+            _logout()
+            st.rerun()
+
+        with st.expander("Change password"):
+            with st.form("change_pw_form", clear_on_submit=True):
+                current_pw = st.text_input(
+                    "Current password", type="password", key="cp_current"
+                )
+                new_pw = st.text_input(
+                    "New password (min 8 chars)", type="password", key="cp_new"
+                )
+                if st.form_submit_button("Update"):
+                    ok, msg = change_password(
+                        st.session_state.user_id, current_pw, new_pw
+                    )
+                    (st.success if ok else st.error)(msg)
+
+    tab_todos, tab_chat = st.tabs(["Todos", "Chat"])
+    with tab_todos:
+        _render_todos_tab()
+    with tab_chat:
+        render_chat()
+
+
 def main():
     _init_state()
     if st.session_state.user_id is None:
         render_auth()
     else:
-        render_todos()
+        render_app()
 
 
 if __name__ == "__main__":
